@@ -1014,9 +1014,14 @@ sub getMetadataFromGenBankFile {
 			$genome->{geographic_location} = $3 unless $genome->{geographic_location};
 			my $year = $5; $year =~ s|.*/||; $year =~ s/[\W_]+$//;
 			$genome->{collection_date} = $year unless $genome->{collection_date};
-		}elsif($genome->{strain}=~/(A|B|C|D)\/(.*?)\/(.*?)\/(.*?)/){ # type/location/identifier/year
-			$genome->{host_name} = "Homo sapiens" unless $genome->{host_name};
-			$genome->{geographic_location} = $2 unless $genome->{geographic_location};
+		}elsif($genome->{strain}=~/(A|B|C|D)\/(.*?)\/(.*?)\/(.*?)/){ # type/X/location-or-id/year
+			# 4 components can be an animal isolate (type/host/location/year, e.g.
+			# A/chicken/Brescia/1902) or a human one (type/location/id/year, e.g.
+			# A/Texas/50/2012). Component 2 is the host iff it is a known host;
+			# only then does component 3 become the location.
+			my $host = flu_host_4comp($2, host_map_cached());
+			$genome->{host_name} = ($host // "Homo sapiens") unless $genome->{host_name};
+			$genome->{geographic_location} = ($host ? $3 : $2) unless $genome->{geographic_location};
 			my $year = $4; $year =~ s/[\W_]+$//;
 			$genome->{collection_date} = $year unless $genome->{collection_date};
 		}else{
@@ -1608,6 +1613,23 @@ sub get_xml_to_file
     my($file, $url) = @_;
     my $xml = get_xml($url);
     write_file($file, $xml);
+}
+
+my %host_map_cache;
+sub host_map_cached {
+	# readMetadataRefs() re-reads a 37k-line file; cache it across genomes
+	%host_map_cache = %{ (readMetadataRefs())[0] } unless %host_map_cache;
+	return \%host_map_cache;
+}
+
+# For a 4-component influenza strain (A/X/.../year), component 2 is the host for
+# animal isolates (A/chicken/Brescia/1902) but a location for human ones
+# (A/Texas/50/2012). Return X if it maps to a known host, undef otherwise.
+sub flu_host_4comp {
+	my ($c2, $host_map) = @_;
+	$c2 =~ s/^\s+|\s+$//g;
+	return $c2 if $host_map->{lc $c2} || $host_map->{ucfirst lc $c2};
+	return undef;
 }
 
 sub readMetadataRefs {
