@@ -107,9 +107,10 @@ sub genomeQuality
     {
 	$qc->{chromosomes}++ if $seqObj->{genbank_locus}->{definition}=~/chromosome|complete genome/i;
 	$qc->{plasmids}++ if $seqObj->{genbank_locus}->{definition}=~/plasmid/i;
-	$qc->{segments}++ if $seqObj->{genbank_locus}->{definition}=~/segment/i;
+	$qc->{segments}++ if $seqObj->{genbank_locus}->{definition}=~/segment/i
+	                   || $seqObj->{replicon_type}=~/segment/i;
 	$qc->{contigs}++;
-	$qc->{ambiguous_bases} += ($seqObj->{dna} =~ tr/nN//); 
+	$qc->{ambiguous_bases} += ($seqObj->{dna} =~ tr/nN//);
     }
 	
     $qc->{gc_content} = $genomeObj->compute_contigs_gc();

@@ -134,6 +134,7 @@ my @genome_amr = ();
 my $featureIndex;
 my %subsystem_assignments=();
 my %md5=();
+my $norm_seg;   # segment label normalizer, set in curateMetadata(), applied in getGenomeSequences()
 
 # Process GenomeObj
 getGenomeInfo();
@@ -308,6 +309,17 @@ sub getGenomeInfo {
 
 	$genome->{assembly_accession}=$1 if $genbank_file=~/(GCA_\d+\.\d+|GCF_\d+\.\d+)/;
 
+	# Populate genome-level segment list from replicon_type (set by LowVan for viral genomes).
+	# getMetadataFromGenBankFile does the same for genbank input, but is skipped for FASTA input.
+	unless ($genome->{segment}) {
+		my %seen;
+		my @replicon_segs = grep { !$seen{lc $_}++ }
+		                    map  { (my $s = $_->{replicon_type}) =~ s/\s*Segment\s*$//i; $s }
+		                    grep { $_->{replicon_type} && $_->{replicon_type}=~/\S/ }
+		                    @{$genomeObj->{contigs}};
+		$genome->{segment} = \@replicon_segs if @replicon_segs;
+	}
+
 }
 
 
@@ -448,6 +460,7 @@ sub getGenomeSequences {
 		} elsif ($seqObj->{description}=~/segment (\S*)\s*,/i) {
 			$sequence->{segment} = $1;
 		}
+		$sequence->{segment} = $norm_seg->($sequence->{segment}) if $norm_seg && defined $sequence->{segment};
 
 		$sequence->{gc_content} = sprintf("%.2f", ($seqObj->{dna}=~tr/GCgc//)*100/length($seqObj->{dna})) if $seqObj->{dna};
 		$sequence->{length} = length($seqObj->{dna});
@@ -1451,7 +1464,9 @@ sub curateMetadata {
 	}
 
 	# Segment label normalization for segmented viruses
-	my $norm_seg;
+	# $norm_seg is a package-level variable; getGenomeSequences() applies it
+	# per-sequence as each segment label is set.
+	$norm_seg = undef;
 	if (grep {$_=~/Influenza/} @{$genome->{taxon_lineage_names}}){
 		my %flu_num2name = (1=>'PB2', 2=>'PB1', 3=>'PA', 4=>'HA', 5=>'NP', 6=>'NA', 7=>'M', 8=>'NS');
 		my %flu_alias   = (MA=>'M');
@@ -1510,9 +1525,8 @@ sub curateMetadata {
 		}elsif(defined $genome->{segment}){
 			$genome->{segment} = $norm_seg->($genome->{segment});
 		}
-		for my $seq (@sequences){
-			$seq->{segment} = $norm_seg->($seq->{segment}) if defined $seq->{segment};
-		}
+		# @sequences is populated later in getGenomeSequences(); per-sequence
+		# normalization is done in writeJson() after all sequences are ready.
 	}
 
 }
