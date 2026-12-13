@@ -1360,16 +1360,30 @@ sub curateMetadata {
 	if ($genome->{geographic_location}){
 		my $location = $genome->{geographic_location};
 		$location=~s/"//g;
-		$location=~s/\s*[:,;].*//;
-		if ($country_map{$location}){
-			$genome->{isolation_country} = $location;
-			$genome->{geographic_group} = $country_map{$location};
-		}elsif($state_map{$location}){
-			$genome->{state_province} = $state_map{$location};		
-			$genome->{isolation_country} = "USA";
-			$genome->{geographic_group} = "North America";
-		}else{
-			# not on country or us  state list
+
+		# Extract state/province from "Country: State" format before stripping
+		if ($location =~ /^\s*([^:,;]+?)\s*:\s*([^:,;]+?)\s*$/) {
+			my ($country_part, $state_part) = ($1, $2);
+			if ($country_map{$country_part} && $state_map{$state_part}) {
+				$genome->{isolation_country} = $country_part;
+				$genome->{geographic_group}  = $country_map{$country_part};
+				$genome->{state_province}    = $state_map{$state_part};
+			}
+		}
+
+		# Fall back to stripping after colon and matching country or state alone
+		unless ($genome->{isolation_country}) {
+			$location=~s/\s*[:,;].*//;
+			if ($country_map{$location}){
+				$genome->{isolation_country} = $location;
+				$genome->{geographic_group} = $country_map{$location};
+			}elsif($state_map{$location}){
+				$genome->{state_province} = $state_map{$location};
+				$genome->{isolation_country} = "USA";
+				$genome->{geographic_group} = "North America";
+			}else{
+				# not on country or us state list
+			}
 		}
 	}
 
