@@ -110,7 +110,27 @@ my $genomeObj = $json->decode($json_str);
 
 # Set global parameters
 my $public = $opt->public? 1 : 0;
-my $annotation = "PATRIC"; 
+my $annotation = "PATRIC";
+
+
+# ---------------------------------------------------------------------------
+# derive_annotation_method: walk analysis_events, return first successful
+# de-novo tool name in priority order: LowVan > VIGOR4 > GenBank propagation.
+# Absent success field is treated as success (older events).
+# ---------------------------------------------------------------------------
+sub derive_annotation_method {
+    my ($events) = @_;
+    my ($lowvan, $vigor, $genbank) = ('', '', '');
+    for my $ev (@{ $events // [] }) {
+        my $tool    = $ev->{tool_name} // '';
+        my $success = $ev->{success}   // 1;
+        next unless $success;
+        $lowvan  = 'LowVan'  if $tool =~ /LowVan/i      && !$lowvan;
+        $vigor   = 'VIGOR4'  if $tool =~ /vigor/i       && !$vigor;
+        $genbank = 'GenBank' if $tool =~ /PropagateGB/i && !$genbank;
+    }
+    return $lowvan || $vigor || $genbank || '';
+}
 
 
 # Get EC, pathway, and spgene reference dictionaries
@@ -319,6 +339,8 @@ sub getGenomeInfo {
 		                    @{$genomeObj->{contigs}};
 		$genome->{segment} = \@replicon_segs if @replicon_segs;
 	}
+
+	$genome->{annotation_method} = derive_annotation_method($genomeObj->{analysis_events});
 
 }
 
