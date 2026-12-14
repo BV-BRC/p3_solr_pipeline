@@ -171,8 +171,8 @@ curateMetadata();
 # Get predicted AMR phenotypes 
 getAMRPhenotypes();
 
-# Get genome typing / cgMLST data (bacteria/archaea only)
-getGenomeTyping() unless $genome->{superkingdom} eq "Viruses";
+# Get genome typing / cgMLST data
+getGenomeTyping();
 
 # Get genome sequences
 getGenomeSequences();
@@ -205,7 +205,7 @@ sub writeJson {
 	my $spgenemap_json = $json->pretty->encode(\@spgenemap);
 	my $taxonomy_json = $json->pretty->encode(\@taxonomy);
 	my $genome_amr_json = $json->pretty->encode(\@genome_amr);
-	my $genome_type_json = $json->pretty->encode($genome_type);
+	my $genome_type_json = $genome_type ? $json->pretty->encode($genome_type) : undef;
 	
 	open FH, ">genome.json" or die "Cannot write genome.json: $!"; 
 	print FH "[".$genome_json."]";
@@ -244,7 +244,7 @@ sub writeJson {
 	close FH;
 	
 	open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!";
-	print FH $genome->{superkingdom} ne "Viruses" ? "[".$genome_type_json."]" : "[]";
+	print FH $genome_type_json ? "[".$genome_type_json."]" : "[]";
 	close FH;
 
 }
@@ -712,8 +712,10 @@ sub getGenomeFeatures{
 }
 
 sub getGenomeTyping {
-	
-	my $st = @{$genomeObj->{sequence_types}}[0];
+
+	my $st = $genomeObj->{sequence_types} && @{$genomeObj->{sequence_types}}
+	         ? $genomeObj->{sequence_types}[0] : undef;
+	return unless $st && $st->{schema_name};
 
 	$genome_type->{genome_id} = $genome->{genome_id};
 	$genome_type->{genome_name} = $genome->{genome_name};
@@ -721,23 +723,21 @@ sub getGenomeTyping {
 	$genome_type->{public} = $genome->{public};
 	$genome_type->{owner} = $genome->{owner};
 
-	$genome_type->{method} = "cgMLST" ;
-	#$genome_type->{scheme_id} = ;
+	$genome_type->{method} = "cgMLST";
 	$genome_type->{scheme_name} = $st->{schema_name};
 	$genome_type->{scheme_source} = "cgmlst.org";
 	$genome_type->{scheme_version} = $st->{schema_version};
 	$genome_type->{sequence_type} = $st->{cgmlst_hc}->{cgmlst_hc0};
-	
-	#$genome_type->{loci} = ;
+
 	$genome_type->{allele_profile} = $st->{allele_profile};
-	
+
 	$genome_type->{loci_total} = $st->{loci_total};
 	$genome_type->{loci_called} = $st->{loci_called};
 	$genome_type->{loci_missing} = $st->{loci_missing};
 	$genome_type->{pct_called} = sprintf("%.2f", $st->{pct_called});
 	$genome_type->{qc} = $st->{qc};
 
-	return $genome_type;	
+	return $genome_type;
 
 }
 
