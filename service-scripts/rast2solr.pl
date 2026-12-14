@@ -243,11 +243,9 @@ sub writeJson {
 	print FH $genome_amr_json;
 	close FH;
 	
-	if ($genome->{superkingdom} ne "Viruses") {
-		open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!";
-		print FH "[".$genome_type_json."]";
-		close FH;
-	}
+	open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!";
+	print FH $genome->{superkingdom} ne "Viruses" ? "[".$genome_type_json."]" : "[]";
+	close FH;
 
 }
 
