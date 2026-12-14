@@ -171,8 +171,8 @@ curateMetadata();
 # Get predicted AMR phenotypes 
 getAMRPhenotypes();
 
-# Get genome typing / cgMLST data
-getGenomeTyping();
+# Get genome typing / cgMLST data (bacteria/archaea only)
+getGenomeTyping() unless $genome->{superkingdom} eq "Viruses";
 
 # Get genome sequences
 getGenomeSequences();
@@ -243,9 +243,11 @@ sub writeJson {
 	print FH $genome_amr_json;
 	close FH;
 	
-	open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!"; 
-	print FH "[".$genome_type_json."]";
-	close FH;
+	if ($genome->{superkingdom} ne "Viruses") {
+		open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!";
+		print FH "[".$genome_type_json."]";
+		close FH;
+	}
 
 }
 
