@@ -110,7 +110,27 @@ my $genomeObj = $json->decode($json_str);
 
 # Set global parameters
 my $public = $opt->public? 1 : 0;
-my $annotation = "PATRIC"; 
+my $annotation = "PATRIC";
+
+
+# ---------------------------------------------------------------------------
+# derive_annotation_method: walk analysis_events, return first successful
+# de-novo tool name in priority order: LowVan > VIGOR4 > GenBank propagation.
+# Absent success field is treated as success (older events).
+# ---------------------------------------------------------------------------
+sub derive_annotation_method {
+    my ($events) = @_;
+    my ($lowvan, $vigor, $genbank) = ('', '', '');
+    for my $ev (@{ $events // [] }) {
+        my $tool    = $ev->{tool_name} // '';
+        my $success = $ev->{success}   // 1;
+        next unless $success;
+        $lowvan  = 'LowVan'  if $tool =~ /LowVan/i      && !$lowvan;
+        $vigor   = 'VIGOR4'  if $tool =~ /vigor/i       && !$vigor;
+        $genbank = 'GenBank' if $tool =~ /PropagateGB/i && !$genbank;
+    }
+    return $lowvan || $vigor || $genbank || '';
+}
 
 
 # Get EC, pathway, and spgene reference dictionaries
@@ -185,7 +205,7 @@ sub writeJson {
 	my $spgenemap_json = $json->pretty->encode(\@spgenemap);
 	my $taxonomy_json = $json->pretty->encode(\@taxonomy);
 	my $genome_amr_json = $json->pretty->encode(\@genome_amr);
-	my $genome_type_json = $json->pretty->encode($genome_type);
+	my $genome_type_json = $genome_type ? $json->pretty->encode($genome_type) : undef;
 	
 	open FH, ">genome.json" or die "Cannot write genome.json: $!"; 
 	print FH "[".$genome_json."]";
@@ -223,8 +243,8 @@ sub writeJson {
 	print FH $genome_amr_json;
 	close FH;
 	
-	open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!"; 
-	print FH "[".$genome_type_json."]";
+	open FH, ">genome_typing.json" or die "Cannot write genome_type.json: $!";
+	print FH $genome_type_json ? "[".$genome_type_json."]" : "[]";
 	close FH;
 
 }
@@ -319,6 +339,8 @@ sub getGenomeInfo {
 		                    @{$genomeObj->{contigs}};
 		$genome->{segment} = \@replicon_segs if @replicon_segs;
 	}
+
+	$genome->{annotation_method} = derive_annotation_method($genomeObj->{analysis_events});
 
 }
 
@@ -690,8 +712,10 @@ sub getGenomeFeatures{
 }
 
 sub getGenomeTyping {
-	
-	my $st = @{$genomeObj->{sequence_types}}[0];
+
+	my $st = $genomeObj->{sequence_types} && @{$genomeObj->{sequence_types}}
+	         ? $genomeObj->{sequence_types}[0] : undef;
+	return unless $st && $st->{schema_name};
 
 	$genome_type->{genome_id} = $genome->{genome_id};
 	$genome_type->{genome_name} = $genome->{genome_name};
@@ -699,23 +723,21 @@ sub getGenomeTyping {
 	$genome_type->{public} = $genome->{public};
 	$genome_type->{owner} = $genome->{owner};
 
-	$genome_type->{method} = "cgMLST" ;
-	#$genome_type->{scheme_id} = ;
+	$genome_type->{method} = "cgMLST";
 	$genome_type->{scheme_name} = $st->{schema_name};
 	$genome_type->{scheme_source} = "cgmlst.org";
 	$genome_type->{scheme_version} = $st->{schema_version};
 	$genome_type->{sequence_type} = $st->{cgmlst_hc}->{cgmlst_hc0};
-	
-	#$genome_type->{loci} = ;
+
 	$genome_type->{allele_profile} = $st->{allele_profile};
-	
+
 	$genome_type->{loci_total} = $st->{loci_total};
 	$genome_type->{loci_called} = $st->{loci_called};
 	$genome_type->{loci_missing} = $st->{loci_missing};
 	$genome_type->{pct_called} = sprintf("%.2f", $st->{pct_called});
 	$genome_type->{qc} = $st->{qc};
 
-	return $genome_type;	
+	return $genome_type;
 
 }
 
@@ -1360,16 +1382,30 @@ sub curateMetadata {
 	if ($genome->{geographic_location}){
 		my $location = $genome->{geographic_location};
 		$location=~s/"//g;
-		$location=~s/\s*[:,;].*//;
-		if ($country_map{$location}){
-			$genome->{isolation_country} = $location;
-			$genome->{geographic_group} = $country_map{$location};
-		}elsif($state_map{$location}){
-			$genome->{state_province} = $state_map{$location};		
-			$genome->{isolation_country} = "USA";
-			$genome->{geographic_group} = "North America";
-		}else{
-			# not on country or us  state list
+
+		# Extract state/province from "Country: State" format before stripping
+		if ($location =~ /^\s*([^:,;]+?)\s*:\s*([^:,;]+?)\s*$/) {
+			my ($country_part, $state_part) = ($1, $2);
+			if ($country_map{$country_part} && $state_map{$state_part}) {
+				$genome->{isolation_country} = $country_part;
+				$genome->{geographic_group}  = $country_map{$country_part};
+				$genome->{state_province}    = $state_map{$state_part};
+			}
+		}
+
+		# Fall back to stripping after colon and matching country or state alone
+		unless ($genome->{isolation_country}) {
+			$location=~s/\s*[:,;].*//;
+			if ($country_map{$location}){
+				$genome->{isolation_country} = $location;
+				$genome->{geographic_group} = $country_map{$location};
+			}elsif($state_map{$location}){
+				$genome->{state_province} = $state_map{$location};
+				$genome->{isolation_country} = "USA";
+				$genome->{geographic_group} = "North America";
+			}else{
+				# not on country or us state list
+			}
 		}
 	}
 

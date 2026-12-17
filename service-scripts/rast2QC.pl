@@ -102,16 +102,21 @@ sub genomeQuality
     my $qc = $genomeObj->{quality};
 
     $qc->{chromosomes} = $qc->{plasmids} = $qc->{contigs} = 0;
+    my $prev_segments = $qc->{segments} // 0;   # preserve count set by segmented annotator
+    $qc->{segments} = 0;
     # Compute assembly stats
     foreach my $seqObj (@{$genomeObj->{contigs}})
     {
 	$qc->{chromosomes}++ if $seqObj->{genbank_locus}->{definition}=~/chromosome|complete genome/i;
 	$qc->{plasmids}++ if $seqObj->{genbank_locus}->{definition}=~/plasmid/i;
 	$qc->{segments}++ if $seqObj->{genbank_locus}->{definition}=~/segment/i
-	                   || $seqObj->{replicon_type}=~/segment/i;
+	                   || $seqObj->{replicon_type}=~/\S/;   # any non-empty replicon_type = a segment
 	$qc->{contigs}++;
 	$qc->{ambiguous_bases} += ($seqObj->{dna} =~ tr/nN//);
     }
+    # Fall back to the segment count already stored in the GTO by the segmented annotator
+    # (covers cases where replicon_type was not populated, e.g. LowVan out_of_bounds)
+    $qc->{segments} = $prev_segments if !$qc->{segments} && $prev_segments;
 	
     $qc->{gc_content} = $genomeObj->compute_contigs_gc();
 		
@@ -334,7 +339,11 @@ sub genomeQuality
 
 	}elsif($genomeObj->{ncbi_superkingdom}=~/viruses/i){
 
-		$qc->{genome_quality_flags} = [ @{$genomeObj->{genome_quality_flags}} ] if $genomeObj->{genome_quality_flags};
+		# Seed flags from top-level genome_quality_flags (set by segmented annotator).
+		# An arrayref (even empty []) is always truthy in Perl, so guard with ref check.
+		if (ref $genomeObj->{genome_quality_flags} eq 'ARRAY') {
+			$qc->{genome_quality_flags} = [ @{$genomeObj->{genome_quality_flags}} ];
+		}
 		$qc->{genome_quality_flags} = [] unless $qc->{genome_quality_flags};
 
 		if (!$qc->{segments} && $species && $species->{genome_length_mean}){
@@ -346,7 +355,23 @@ sub genomeQuality
 			push @{$qc->{genome_quality_flags}}, "Too many Ns"
 				if $qc->{ambiguous_bases} / $qc->{genome_length} > 0.1;
 		}
-		# Overall genome quality 
+
+		# For segmented viruses with no flags yet, check if LowVan failed.
+		# If it did, the genome is incomplete/poor — add an informative flag.
+		if ($qc->{segments} && !@{$qc->{genome_quality_flags}}) {
+			my $lowvan_succeeded = grep {
+				($_->{tool_name} // '') =~ /LowVan/i && ($_->{success} // 1)
+			} @{ $genomeObj->{analysis_events} // [] };
+
+			unless ($lowvan_succeeded) {
+				my ($lowvan_event) = grep { ($_->{tool_name} // '') =~ /LowVan/i }
+				                     @{ $genomeObj->{analysis_events} // [] };
+				my $status = $lowvan_event ? ($lowvan_event->{metadata}{status} // 'failed') : 'not run';
+				push @{$qc->{genome_quality_flags}}, "LowVan annotation failed: $status";
+			}
+		}
+
+		# Overall genome quality
 		if (scalar @{$qc->{genome_quality_flags}}){
 			$qc->{genome_quality} = "Poor";
 			$qc->{genome_status}  = "Partial";
@@ -354,7 +379,7 @@ sub genomeQuality
 			$qc->{genome_quality} = "Good";
 			$qc->{genome_status}  = "Complete";
 		}
-		
+
 	}else{
 
 	}
